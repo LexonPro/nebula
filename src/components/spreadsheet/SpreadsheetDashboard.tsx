@@ -6,6 +6,8 @@ import { AddHabitDialog } from '../AddHabitDialog';
 import { RightSidebar } from './RightSidebar';
 import { TopAnalytics } from './TopAnalytics';
 
+const TODAY = new Date();
+
 export function SpreadsheetDashboard() {
   const { habits, entries, selectedDate, toggleHabitEntry, strictMode } = useStore();
   const date = parseISO(selectedDate);
@@ -114,7 +116,7 @@ export function SpreadsheetDashboard() {
               <div className="flex h-10 bg-card border-b border-border">
                 {daysInMonth.map((d, i) => {
                   const color = getWeekColor(d);
-                  const isToday = isSameDay(d, new Date());
+                  const isToday = isSameDay(d, TODAY);
                   return (
                     <div key={i} className={`flex-1 min-w-[24px] border-r border-border flex flex-col items-center justify-center ${color.bg}`}>
                       <span className="text-[9px] font-bold opacity-50">{format(d, 'EE').charAt(0)}</span>

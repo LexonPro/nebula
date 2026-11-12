@@ -7,16 +7,53 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../ui/Dialog';
-import { Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Loader2, AlertCircle, CheckCircle2, Mail, Lock, User as UserIcon, ArrowLeft, KeyRound } from 'lucide-react';
 
-export function AuthModal({ children }: { children: React.ReactNode }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [isLogin, setIsLogin] = useState(true);
+export type AuthMode = 'signin' | 'register' | 'forgot_password' | 'reset_password';
+
+interface AuthModalProps {
+  children?: React.ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  initialMode?: AuthMode;
+}
+
+export function AuthModal({
+  children,
+  open: controlledOpen,
+  onOpenChange: setControlledOpen,
+  initialMode = 'signin',
+}: AuthModalProps) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isOpen = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setIsOpen = setControlledOpen || setInternalOpen;
+
+  const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [prevInitialMode, setPrevInitialMode] = useState(initialMode);
+  const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  if (initialMode !== prevInitialMode) {
+    setPrevInitialMode(initialMode);
+    setMode(initialMode);
+  }
+
+  const resetFormState = () => {
+    setError(null);
+    setSuccessMessage(null);
+    setPassword('');
+    setConfirmPassword('');
+  };
+
+  const handleSwitchMode = (newMode: AuthMode) => {
+    resetFormState();
+    setMode(newMode);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,90 +63,157 @@ export function AuthModal({ children }: { children: React.ReactNode }) {
 
     try {
       if (!isSupabaseConfigured) {
-        throw new Error('Supabase is not configured. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your .env file to enable cloud sync.');
+        throw new Error(
+          'Supabase is not configured. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment to enable cloud sync.'
+        );
       }
 
-      if (isLogin) {
+      if (mode === 'signin') {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
         setIsOpen(false);
-      } else {
-        const { data, error } = await supabase.auth.signUp({ email, password });
+        resetFormState();
+      } else if (mode === 'register') {
+        if (password.length < 6) {
+          throw new Error('Password must be at least 6 characters long.');
+        }
+        if (password !== confirmPassword) {
+          throw new Error('Passwords do not match. Please re-enter.');
+        }
+
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
+              full_name: displayName.trim() || undefined,
+            },
+          },
+        });
         if (error) throw error;
 
         if (data.user && !data.session) {
-          setSuccessMessage('Account created! Please check your email to confirm your account before signing in.');
+          setSuccessMessage(
+            'Account created! Please check your email inbox to verify your email before signing in.'
+          );
         } else {
           setIsOpen(false);
+          resetFormState();
         }
+      } else if (mode === 'forgot_password') {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: `${window.location.origin}/#reset-password`,
+        });
+        if (error) throw error;
+
+        setSuccessMessage('Password reset link sent! Check your email for further instructions.');
+      } else if (mode === 'reset_password') {
+        if (password.length < 6) {
+          throw new Error('Password must be at least 6 characters long.');
+        }
+        if (password !== confirmPassword) {
+          throw new Error('Passwords do not match. Please re-enter.');
+        }
+
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+
+        setSuccessMessage('Password updated successfully! You can now use your new password.');
+        setTimeout(() => {
+          setIsOpen(false);
+          resetFormState();
+          setMode('signin');
+        }, 1500);
       }
     } catch (err: any) {
-      const msg = err.message || '';
+      const msg = err?.message || '';
       if (msg.toLowerCase().includes('invalid login credentials')) {
-        setError('Invalid email or password. If you haven’t created an account yet, click "Create Account" above.');
+        setError('Invalid email or password. Please verify your credentials or create a new account.');
+      } else if (msg.toLowerCase().includes('user already registered')) {
+        setError('An account with this email already exists. Please sign in instead.');
+      } else if (msg.toLowerCase().includes('password should be')) {
+        setError('Password must be at least 6 characters long.');
       } else {
-        setError(msg || 'An error occurred during authentication');
+        setError(msg || 'An error occurred during authentication.');
       }
     } finally {
       setLoading(false);
     }
   };
 
+  const getTitle = () => {
+    switch (mode) {
+      case 'signin':
+        return 'Welcome Back';
+      case 'register':
+        return 'Create Account';
+      case 'forgot_password':
+        return 'Reset Password';
+      case 'reset_password':
+        return 'Set New Password';
+    }
+  };
+
+  const getSubtitle = () => {
+    switch (mode) {
+      case 'signin':
+        return 'Sign in to access your private habits and sync across devices';
+      case 'register':
+        return 'Create an isolated private account to safeguard your habits';
+      case 'forgot_password':
+        return 'Enter your email to receive a password reset link';
+      case 'reset_password':
+        return 'Choose a strong new password for your account';
+    }
+  };
+
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogTrigger asChild>
-        {children}
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-[420px] bg-background border-border">
+      {children && <DialogTrigger asChild>{children}</DialogTrigger>}
+      <DialogContent className="sm:max-w-[420px] bg-background border-border shadow-2xl">
         <DialogHeader className="p-6 pb-2 border-b-0">
           <DialogTitle className="text-2xl font-display font-bold text-center">
-            {isLogin ? 'Welcome Back' : 'Create Account'}
+            {getTitle()}
           </DialogTitle>
           <p className="text-xs text-muted-foreground text-center mt-1">
-            {isLogin ? 'Sign in to sync your habits across devices' : 'Create an account to backup and sync your habits'}
+            {getSubtitle()}
           </p>
         </DialogHeader>
 
         <div className="p-6 pt-2 space-y-4">
-          {/* Segmented Tab Switcher */}
-          <div className="flex bg-muted/60 p-1 rounded-lg border border-border">
-            <button
-              type="button"
-              onClick={() => {
-                setIsLogin(true);
-                setError(null);
-                setSuccessMessage(null);
-              }}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
-                isLogin
-                  ? 'bg-card text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsLogin(false);
-                setError(null);
-                setSuccessMessage(null);
-              }}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
-                !isLogin
-                  ? 'bg-card text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Create Account
-            </button>
-          </div>
+          {/* Segmented Tab Switcher for Signin / Register */}
+          {(mode === 'signin' || mode === 'register') && (
+            <div className="flex bg-muted/60 p-1 rounded-lg border border-border">
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('signin')}
+                className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  mode === 'signin'
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('register')}
+                className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  mode === 'register'
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+          )}
 
           {!isSupabaseConfigured && (
             <div className="p-3 text-xs text-amber-500 bg-amber-500/10 border border-amber-500/20 rounded-lg flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
-                <strong>Note:</strong> Nebula is saving your habits locally in this browser. To sync across devices, configure Supabase in your environment.
+                <strong>Offline Mode:</strong> Nebula is saving your habits locally. Configure Supabase in your environment to sync across devices.
               </span>
             </div>
           )}
@@ -128,43 +232,124 @@ export function AuthModal({ children }: { children: React.ReactNode }) {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">Email</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full p-2.5 rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm transition-all"
-                placeholder="you@example.com"
-                required
-              />
-            </div>
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            {/* Display Name field for Registration */}
+            {mode === 'register' && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                  <UserIcon className="w-3.5 h-3.5 text-muted-foreground" />
+                  Your Name
+                </label>
+                <input
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="w-full p-2.5 rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm transition-all"
+                  placeholder="Alex Doe"
+                />
+              </div>
+            )}
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">Password</label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full p-2.5 rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm transition-all"
-                placeholder="••••••••"
-                required
-                minLength={6}
-              />
-            </div>
+            {/* Email field (for signin, register, forgot_password) */}
+            {mode !== 'reset_password' && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-muted-foreground" />
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full p-2.5 rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm transition-all"
+                  placeholder="you@example.com"
+                  required
+                />
+              </div>
+            )}
+
+            {/* Password field */}
+            {mode !== 'forgot_password' && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-muted-foreground" />
+                    {mode === 'reset_password' ? 'New Password' : 'Password'}
+                  </label>
+                  {mode === 'signin' && (
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchMode('forgot_password')}
+                      className="text-[11px] text-primary hover:underline cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full p-2.5 rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm transition-all"
+                  placeholder="••••••••"
+                  required
+                  minLength={6}
+                />
+              </div>
+            )}
+
+            {/* Confirm Password field for register and reset_password */}
+            {(mode === 'register' || mode === 'reset_password') && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-muted-foreground" />
+                  Confirm Password
+                </label>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full p-2.5 rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm transition-all"
+                  placeholder="••••••••"
+                  required
+                  minLength={6}
+                />
+              </div>
+            )}
 
             <button
               type="submit"
               disabled={loading}
               className="w-full py-2.5 px-4 bg-primary text-primary-foreground rounded-lg font-semibold hover:bg-primary/90 transition-all flex items-center justify-center gap-2 mt-4 text-sm shadow-glow-purple cursor-pointer disabled:opacity-50"
             >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : (isLogin ? 'Sign In' : 'Create Account')}
+              {loading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : mode === 'signin' ? (
+                'Sign In'
+              ) : mode === 'register' ? (
+                'Create Account'
+              ) : mode === 'forgot_password' ? (
+                'Send Reset Link'
+              ) : (
+                'Update Password'
+              )}
             </button>
+
+            {/* Back button for forgot_password */}
+            {mode === 'forgot_password' && (
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('signin')}
+                className="w-full py-2 text-xs text-muted-foreground hover:text-foreground flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back to Sign In
+              </button>
+            )}
 
             <div className="text-center pt-3 border-t border-border/60">
               <p className="text-[11px] text-muted-foreground">
-                ✨ Your habits are already saved locally in this browser.
+                ✨ Your habits are stored securely in your private cloud partition.
               </p>
             </div>
           </form>

@@ -5,11 +5,11 @@ import { toPng } from 'html-to-image';
 import { SettingsDialog } from './SettingsDialog';
 import { calculateStreak } from '../lib/streaks';
 import { AuthModal } from './auth/AuthModal';
-import { LogIn, LogOut, User } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { ProfileModal } from './auth/ProfileModal';
+import { LogIn } from 'lucide-react';
 
 export function Header() {
-  const { theme, setTheme, selectedDate, setSelectedDate, entries, habits, user } = useStore();
+  const { theme, setTheme, selectedDate, setSelectedDate, entries, habits, user, profile } = useStore();
   const currentStreak = calculateStreak(habits, entries);
   const date = parseISO(selectedDate);
 
@@ -59,22 +59,27 @@ export function Header() {
           </div>
 
           {user ? (
-            <button
-              onClick={async () => await supabase.auth.signOut()}
-              className="p-2 flex items-center gap-2 rounded-full hover:bg-destructive/10 hover:text-destructive transition-colors text-foreground text-sm font-medium group"
-              title="Sign Out"
-            >
-              <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">Sign Out</span>
-            </button>
+            <ProfileModal>
+              <button
+                className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full bg-muted/60 border border-border hover:bg-muted transition-colors text-foreground text-xs font-medium cursor-pointer"
+                title="Account & Profile"
+              >
+                <div className="w-6 h-6 rounded-full bg-gradient-brand flex items-center justify-center text-white text-[11px] font-bold">
+                  {(profile?.display_name || user.email || 'U').charAt(0).toUpperCase()}
+                </div>
+                <span className="hidden sm:inline max-w-[110px] truncate font-medium">
+                  {profile?.display_name || user.email?.split('@')[0] || 'Account'}
+                </span>
+              </button>
+            </ProfileModal>
           ) : (
             <AuthModal>
               <button 
-                className="p-2 flex items-center gap-2 rounded-full hover:bg-primary/10 hover:text-primary transition-colors text-foreground text-sm font-medium"
-                title="Optional: Sign in to sync across devices. Habits already save locally!"
+                className="px-3 py-1.5 flex items-center gap-1.5 rounded-full hover:bg-primary/10 hover:text-primary transition-colors text-foreground text-xs font-medium border border-border/60 cursor-pointer"
+                title="Sign in or Create Account"
               >
-                <LogIn className="w-4 h-4" />
-                <span className="hidden sm:inline">Sync Account</span>
+                <LogIn className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sign In</span>
               </button>
             </AuthModal>
           )}

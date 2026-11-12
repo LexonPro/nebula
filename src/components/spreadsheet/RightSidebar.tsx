@@ -1,5 +1,5 @@
 import { useStore } from '../../store/useStore';
-import { format, isSameDay, parseISO } from 'date-fns';
+import { isSameDay, parseISO } from 'date-fns';
 
 export function RightSidebar({ daysInMonth }: { daysInMonth: Date[] }) {
   const { habits, entries } = useStore();

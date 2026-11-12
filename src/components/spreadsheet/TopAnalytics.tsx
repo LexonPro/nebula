@@ -2,6 +2,20 @@ import { useStore } from '../../store/useStore';
 import { format, getWeekOfMonth, subDays } from 'date-fns';
 import { BarChart, Bar, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 
+function CustomTooltip({ active, payload }: any) {
+  if (active && payload && payload.length) {
+    return (
+      <div className="bg-card border border-border p-2 rounded-md shadow-xl text-center">
+        <p className="text-[10px] text-muted-foreground mb-0.5 font-medium">{payload[0].payload.fullDate}</p>
+        <p className="text-xs font-bold text-foreground">
+          {payload[0].value} <span className="text-[10px] text-muted-foreground font-normal">habits</span>
+        </p>
+      </div>
+    );
+  }
+  return null;
+}
+
 export function TopAnalytics({ daysInMonth }: { daysInMonth: Date[] }) {
   const { habits, entries, theme } = useStore();
   
@@ -67,20 +81,6 @@ export function TopAnalytics({ daysInMonth }: { daysInMonth: Date[] }) {
      const percentage = totalPossible === 0 ? 0 : Math.round((completed / totalPossible) * 100);
      return { ...w, percentage, name: `WEEK ${i + 1}` };
   });
-
-  const CustomTooltip = ({ active, payload }: any) => {
-    if (active && payload && payload.length) {
-      return (
-        <div className="bg-card border border-border p-2 rounded-md shadow-xl text-center">
-          <p className="text-[10px] text-muted-foreground mb-0.5 font-medium">{payload[0].payload.fullDate}</p>
-          <p className="text-xs font-bold text-foreground">
-            {payload[0].value} <span className="text-[10px] text-muted-foreground font-normal">habits</span>
-          </p>
-        </div>
-      );
-    }
-    return null;
-  };
 
   return (
     <div className="flex flex-col w-full h-full p-6 justify-between gap-6 bg-background">

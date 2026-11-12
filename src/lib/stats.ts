@@ -1,5 +1,5 @@
 import { Habit, HabitEntry } from '../types';
-import { isSameDay, subDays, startOfWeek, endOfWeek, isWithinInterval, startOfMonth, endOfMonth, parseISO } from 'date-fns';
+import { isSameDay, subDays, parseISO } from 'date-fns';
 
 export function getHabitStreak(habitId: string, entries: HabitEntry[]) {
   const habitEntries = entries
@@ -11,8 +11,6 @@ export function getHabitStreak(habitId: string, entries: HabitEntry[]) {
 
   let current = 0;
   let longest = 0;
-  let tempStreak = 0;
-  let lastDate = new Date();
 
   // For a real app, logic would consider "weekly goals", but strict consecutive days is easier for a start
   // We'll just count consecutive days backwards from today or yesterday

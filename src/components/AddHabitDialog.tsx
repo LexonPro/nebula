@@ -9,7 +9,6 @@ import {
   DialogFooter,
   DialogClose
 } from './ui/Dialog';
-import { Plus } from 'lucide-react';
 import { requestNotificationPermission, scheduleReminder } from '../lib/reminders';
 
 export function AddHabitDialog({ children }: { children: React.ReactNode }) {

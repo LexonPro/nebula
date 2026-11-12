@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { AppState, ViewMode } from '../types';
+import { AppState, Habit, HabitEntry, UserProfile } from '../types';
 import { MOCK_HABITS, MOCK_ENTRIES } from './mockData';
 import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
@@ -12,6 +12,9 @@ export const useStore = create<AppState>()(
   persist(
     (set, get) => ({
       user: null,
+      profile: null,
+      authLoading: true,
+      syncStatus: 'idle',
       habits: MOCK_HABITS,
       entries: MOCK_ENTRIES,
       theme: 'dark',
@@ -20,26 +23,64 @@ export const useStore = create<AppState>()(
       strictMode: false,
       
       setUser: (user) => set({ user }),
+      setProfile: (profile) => set({ profile }),
+      setAuthLoading: (authLoading) => set({ authLoading }),
       
       fetchUserData: async () => {
         const { user } = get();
-        if (!user) return;
+        if (!user) {
+          set({ syncStatus: 'idle', authLoading: false });
+          return;
+        }
         
+        set({ syncStatus: 'syncing' });
         try {
-          const [habitsRes, entriesRes] = await Promise.all([
-            supabase.from('habits').select('*').eq('user_id', user.id),
+          const [profileRes, habitsRes, entriesRes] = await Promise.all([
+            supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+            supabase.from('habits').select('*').eq('user_id', user.id).order('createdAt', { ascending: true }),
             supabase.from('entries').select('*').eq('user_id', user.id)
           ]);
           
+          if (profileRes.error) console.error('Error fetching profile:', profileRes.error);
           if (habitsRes.error) throw habitsRes.error;
           if (entriesRes.error) throw entriesRes.error;
           
-          const remoteHabits = habitsRes.data || [];
-          const remoteEntries = entriesRes.data || [];
+          if (profileRes.data) {
+            set({ profile: profileRes.data });
+          } else {
+            // Auto-create profile if missing
+            const fallbackProfile: UserProfile = {
+              id: user.id,
+              display_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
+              avatar_url: user.user_metadata?.avatar_url || null,
+              email: user.email,
+            };
+            await supabase.from('profiles').upsert(fallbackProfile);
+            set({ profile: fallbackProfile });
+          }
+          
+          const remoteHabits: Habit[] = (habitsRes.data || []).map((h: any) => ({
+            id: h.id,
+            name: h.name,
+            icon: h.icon || 'star',
+            category: h.category || 'General',
+            color: h.color || '#7C3AED',
+            weeklyGoalDays: h.weeklyGoalDays ?? 7,
+            createdAt: h.createdAt,
+            archived: Boolean(h.archived),
+            reminderTime: h.reminderTime || undefined,
+          }));
+
+          const remoteEntries: HabitEntry[] = (entriesRes.data || []).map((e: any) => ({
+            habitId: e.habitId,
+            date: e.date,
+            completed: Boolean(e.completed),
+            mood: e.mood || undefined,
+          }));
           
           // If remote user has habits, sync them down
           if (remoteHabits.length > 0) {
-            set({ habits: remoteHabits, entries: remoteEntries });
+            set({ habits: remoteHabits, entries: remoteEntries, syncStatus: 'synced', authLoading: false });
             return;
           }
           
@@ -61,10 +102,10 @@ export const useStore = create<AppState>()(
               return {
                 id: targetId,
                 name: h.name,
-                icon: h.icon,
-                category: h.category,
-                color: h.color,
-                weeklyGoalDays: h.weeklyGoalDays,
+                icon: h.icon || 'star',
+                category: h.category || 'General',
+                color: h.color || '#7C3AED',
+                weeklyGoalDays: h.weeklyGoalDays ?? 7,
                 createdAt: h.createdAt || format(new Date(), 'yyyy-MM-dd'),
                 archived: h.archived || false,
                 reminderTime: h.reminderTime || undefined,
@@ -97,14 +138,50 @@ export const useStore = create<AppState>()(
               entriesPayload.length > 0 ? supabase.from('entries').insert(entriesPayload) : Promise.resolve(),
             ]);
             
-            set({ habits: migratedHabits, entries: migratedEntries });
+            set({ habits: migratedHabits, entries: migratedEntries, syncStatus: 'synced', authLoading: false });
+          } else {
+            set({ syncStatus: 'synced', authLoading: false });
           }
         } catch (err) {
           console.error('Error fetching/migrating user data:', err);
+          set({ syncStatus: 'error', authLoading: false });
         }
       },
       
-      clearUserData: () => set({ user: null }),
+      updateProfile: async (updates) => {
+        const { user, profile } = get();
+        if (!user || !profile) return;
+        
+        const updatedProfile = { ...profile, ...updates, updated_at: new Date().toISOString() };
+        set({ profile: updatedProfile });
+        
+        try {
+          const { error } = await supabase.from('profiles').update(updates).eq('id', user.id);
+          if (error) throw error;
+        } catch (err) {
+          console.error('Failed to update profile:', err);
+          set({ profile });
+          throw err;
+        }
+      },
+      
+      signOut: async () => {
+        try {
+          await supabase.auth.signOut();
+        } catch (err) {
+          console.error('Error signing out:', err);
+        } finally {
+          set({
+            user: null,
+            profile: null,
+            syncStatus: 'idle',
+            habits: MOCK_HABITS,
+            entries: MOCK_ENTRIES,
+          });
+        }
+      },
+      
+      clearUserData: () => set({ user: null, profile: null, syncStatus: 'idle' }),
       
       addHabit: async (habit) => {
         const newHabit = { ...habit, id: crypto.randomUUID(), createdAt: format(new Date(), 'yyyy-MM-dd') };

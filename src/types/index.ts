@@ -17,10 +17,21 @@ export interface HabitEntry {
   mood?: 1 | 2 | 3 | 4 | 5;
 }
 
+export interface UserProfile {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  email?: string;
+  created_at?: string;
+}
+
 export type ViewMode = 'Weekly' | 'Monthly' | 'Yearly';
 
 export interface AppState {
-  user: any | null; // We can use User from @supabase/supabase-js later, any for now to avoid breaking imports
+  user: any | null;
+  profile: UserProfile | null;
+  authLoading: boolean;
+  syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
   habits: Habit[];
   entries: HabitEntry[];
   theme: 'dark' | 'light';
@@ -30,7 +41,11 @@ export interface AppState {
   
   // Actions
   setUser: (user: any | null) => void;
+  setProfile: (profile: UserProfile | null) => void;
+  setAuthLoading: (loading: boolean) => void;
   fetchUserData: () => Promise<void>;
+  updateProfile: (updates: { display_name?: string; avatar_url?: string }) => Promise<void>;
+  signOut: () => Promise<void>;
   clearUserData: () => void;
   addHabit: (habit: Omit<Habit, 'id' | 'createdAt'>) => void | Promise<void>;
   updateHabit: (id: string, updates: Partial<Habit>) => void | Promise<void>;
