@@ -13,8 +13,10 @@ export const useStore = create<AppState>()(
     (set, get) => ({
       user: null,
       profile: null,
+      localOwnerId: null,
       authLoading: true,
       syncStatus: 'idle',
+      syncError: null,
       habits: MOCK_HABITS,
       entries: MOCK_ENTRIES,
       theme: 'dark',
@@ -25,6 +27,7 @@ export const useStore = create<AppState>()(
       setUser: (user) => set({ user }),
       setProfile: (profile) => set({ profile }),
       setAuthLoading: (authLoading) => set({ authLoading }),
+      clearSyncError: () => set({ syncError: null }),
       
       fetchUserData: async () => {
         const { user } = get();
@@ -33,7 +36,7 @@ export const useStore = create<AppState>()(
           return;
         }
         
-        set({ syncStatus: 'syncing' });
+        set({ syncStatus: 'syncing', syncError: null });
         try {
           const [profileRes, habitsRes, entriesRes] = await Promise.all([
             supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
@@ -46,16 +49,25 @@ export const useStore = create<AppState>()(
           if (entriesRes.error) throw entriesRes.error;
           
           if (profileRes.data) {
-            set({ profile: profileRes.data });
+            set({ profile: { ...profileRes.data, email: user.email } });
           } else {
-            // Auto-create profile if missing
+            // Auto-create profile row if missing (only persist columns defined in public.profiles)
+            const displayName = user.user_metadata?.full_name || user.email?.split('@')[0] || 'User';
+            const avatarUrl = user.user_metadata?.avatar_url || null;
+            const { error: upsertErr } = await supabase.from('profiles').upsert({
+              id: user.id,
+              display_name: displayName,
+              avatar_url: avatarUrl,
+            });
+            if (upsertErr) {
+              console.error('Error provisioning profile:', upsertErr);
+            }
             const fallbackProfile: UserProfile = {
               id: user.id,
-              display_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
-              avatar_url: user.user_metadata?.avatar_url || null,
+              display_name: displayName,
+              avatar_url: avatarUrl,
               email: user.email,
             };
-            await supabase.from('profiles').upsert(fallbackProfile);
             set({ profile: fallbackProfile });
           }
           
@@ -78,21 +90,27 @@ export const useStore = create<AppState>()(
             mood: e.mood || undefined,
           }));
           
-          // If remote user has habits, sync them down
+          // If remote user already has habits, always use their authoritative cloud data
           if (remoteHabits.length > 0) {
-            set({ habits: remoteHabits, entries: remoteEntries, syncStatus: 'synced', authLoading: false });
+            set({
+              habits: remoteHabits,
+              entries: remoteEntries,
+              localOwnerId: user.id,
+              syncStatus: 'synced',
+              syncError: null,
+              authLoading: false,
+            });
             return;
           }
           
-          // If remote is empty, check if user had local habits created in guest mode
-          const { habits: localHabits, entries: localEntries } = get();
-          
-          // Check if local habits are user-created/customized (not strictly unchanged MOCK_HABITS)
+          // Remote is empty: only consider migrating unowned guest habits (never another user's cache)
+          const { habits: localHabits, entries: localEntries, localOwnerId } = get();
+          const isGuestOwned = localOwnerId === null;
           const isDefaultMock = localHabits.length === MOCK_HABITS.length &&
             localHabits.every((h, i) => h.id === MOCK_HABITS[i]?.id && h.name === MOCK_HABITS[i]?.name);
             
-          if (!isDefaultMock && localHabits.length > 0) {
-            // Migrate local habits to Supabase with valid UUIDs
+          if (isGuestOwned && !isDefaultMock && localHabits.length > 0) {
+            // Migrate guest habits to Supabase with valid UUIDs (habits MUST insert before entries for FK/RLS)
             const idMap = new Map<string, string>();
             const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
             
@@ -133,18 +151,40 @@ export const useStore = create<AppState>()(
               mood: e.mood || null,
             }));
 
-            await Promise.all([
-              supabase.from('habits').insert(habitsPayload),
-              entriesPayload.length > 0 ? supabase.from('entries').insert(entriesPayload) : Promise.resolve(),
-            ]);
+            const { error: habitInsertErr } = await supabase.from('habits').insert(habitsPayload);
+            if (habitInsertErr) throw habitInsertErr;
+
+            if (entriesPayload.length > 0) {
+              const { error: entryInsertErr } = await supabase.from('entries').insert(entriesPayload);
+              if (entryInsertErr) throw entryInsertErr;
+            }
             
-            set({ habits: migratedHabits, entries: migratedEntries, syncStatus: 'synced', authLoading: false });
+            set({
+              habits: migratedHabits,
+              entries: migratedEntries,
+              localOwnerId: user.id,
+              syncStatus: 'synced',
+              syncError: null,
+              authLoading: false,
+            });
           } else {
-            set({ syncStatus: 'synced', authLoading: false });
+            // New authenticated account with no custom guest habits -> show clean empty canvas
+            set({
+              habits: [],
+              entries: [],
+              localOwnerId: user.id,
+              syncStatus: 'synced',
+              syncError: null,
+              authLoading: false,
+            });
           }
-        } catch (err) {
+        } catch (err: any) {
           console.error('Error fetching/migrating user data:', err);
-          set({ syncStatus: 'error', authLoading: false });
+          set({
+            syncStatus: 'error',
+            syncError: err?.message || 'Failed to sync your habits with the server.',
+            authLoading: false,
+          });
         }
       },
       
@@ -152,11 +192,15 @@ export const useStore = create<AppState>()(
         const { user, profile } = get();
         if (!user || !profile) return;
         
-        const updatedProfile = { ...profile, ...updates, updated_at: new Date().toISOString() };
+        const now = new Date().toISOString();
+        const updatedProfile = { ...profile, ...updates, updated_at: now };
         set({ profile: updatedProfile });
         
         try {
-          const { error } = await supabase.from('profiles').update(updates).eq('id', user.id);
+          const { error } = await supabase
+            .from('profiles')
+            .update({ ...updates, updated_at: now })
+            .eq('id', user.id);
           if (error) throw error;
         } catch (err) {
           console.error('Failed to update profile:', err);
@@ -174,28 +218,52 @@ export const useStore = create<AppState>()(
           set({
             user: null,
             profile: null,
+            localOwnerId: null,
             syncStatus: 'idle',
+            syncError: null,
             habits: MOCK_HABITS,
             entries: MOCK_ENTRIES,
           });
         }
       },
       
-      clearUserData: () => set({ user: null, profile: null, syncStatus: 'idle' }),
+      clearUserData: () => {
+        const { localOwnerId } = get();
+        // Only reset cached habits/entries if they belonged to an authenticated account
+        if (localOwnerId !== null) {
+          set({
+            user: null,
+            profile: null,
+            localOwnerId: null,
+            syncStatus: 'idle',
+            syncError: null,
+            habits: MOCK_HABITS,
+            entries: MOCK_ENTRIES,
+          });
+        } else {
+          set({ user: null, profile: null, syncStatus: 'idle' });
+        }
+      },
       
       addHabit: async (habit) => {
         const newHabit = { ...habit, id: crypto.randomUUID(), createdAt: format(new Date(), 'yyyy-MM-dd') };
         const prevHabits = get().habits;
-        set((state) => ({ habits: [...state.habits, newHabit] }));
+        set((state) => ({ habits: [...state.habits, newHabit], syncError: null }));
         
         const { user } = get();
         if (user) {
           try {
+            set({ syncStatus: 'syncing' });
             const { error } = await supabase.from('habits').insert({ ...newHabit, user_id: user.id });
             if (error) throw error;
-          } catch (err) {
+            set({ syncStatus: 'synced' });
+          } catch (err: any) {
             console.error('Failed to save habit to database, rolling back:', err);
-            set({ habits: prevHabits });
+            set({
+              habits: prevHabits,
+              syncStatus: 'error',
+              syncError: err?.message || 'Failed to save new habit. Changes reverted.',
+            });
           }
         }
       },
@@ -203,17 +271,28 @@ export const useStore = create<AppState>()(
       updateHabit: async (id, updates) => {
         const prevHabits = get().habits;
         set((state) => ({
-          habits: state.habits.map((h) => h.id === id ? { ...h, ...updates } : h)
+          habits: state.habits.map((h) => h.id === id ? { ...h, ...updates } : h),
+          syncError: null,
         }));
         
         const { user } = get();
         if (user) {
           try {
-            const { error } = await supabase.from('habits').update(updates).eq('id', id).eq('user_id', user.id);
+            set({ syncStatus: 'syncing' });
+            const { error } = await supabase
+              .from('habits')
+              .update({ ...updates, updated_at: new Date().toISOString() })
+              .eq('id', id)
+              .eq('user_id', user.id);
             if (error) throw error;
-          } catch (err) {
+            set({ syncStatus: 'synced' });
+          } catch (err: any) {
             console.error('Failed to update habit in database, rolling back:', err);
-            set({ habits: prevHabits });
+            set({
+              habits: prevHabits,
+              syncStatus: 'error',
+              syncError: err?.message || 'Failed to update habit. Changes reverted.',
+            });
           }
         }
       },
@@ -223,21 +302,29 @@ export const useStore = create<AppState>()(
         const prevEntries = get().entries;
         set((state) => ({
           habits: state.habits.filter((h) => h.id !== id),
-          entries: state.entries.filter((e) => e.habitId !== id)
+          entries: state.entries.filter((e) => e.habitId !== id),
+          syncError: null,
         }));
         
         const { user } = get();
         if (user) {
           try {
+            set({ syncStatus: 'syncing' });
             const [entriesDel, habitDel] = await Promise.all([
               supabase.from('entries').delete().eq('habitId', id).eq('user_id', user.id),
               supabase.from('habits').delete().eq('id', id).eq('user_id', user.id)
             ]);
             if (entriesDel.error) throw entriesDel.error;
             if (habitDel.error) throw habitDel.error;
-          } catch (err) {
+            set({ syncStatus: 'synced' });
+          } catch (err: any) {
             console.error('Failed to delete habit from database, rolling back:', err);
-            set({ habits: prevHabits, entries: prevEntries });
+            set({
+              habits: prevHabits,
+              entries: prevEntries,
+              syncStatus: 'error',
+              syncError: err?.message || 'Failed to delete habit. Changes reverted.',
+            });
           }
         }
       },
@@ -252,14 +339,18 @@ export const useStore = create<AppState>()(
         const prevEntries = entries;
         
         if (existingEntry) {
-          set((state) => ({ entries: state.entries.filter(e => !(e.habitId === habitId && e.date === date)) }));
+          set((state) => ({
+            entries: state.entries.filter(e => !(e.habitId === habitId && e.date === date)),
+            syncError: null,
+          }));
         } else {
           const newEntry = { habitId, date, completed: true, mood };
-          set((state) => ({ entries: [...state.entries, newEntry] }));
+          set((state) => ({ entries: [...state.entries, newEntry], syncError: null }));
         }
 
         if (user) {
           try {
+            set({ syncStatus: 'syncing' });
             if (existingEntry) {
               const { error } = await supabase.from('entries').delete().eq('habitId', habitId).eq('date', date).eq('user_id', user.id);
               if (error) throw error;
@@ -268,9 +359,14 @@ export const useStore = create<AppState>()(
               const { error } = await supabase.from('entries').insert({ ...newEntry, user_id: user.id });
               if (error) throw error;
             }
-          } catch (err) {
+            set({ syncStatus: 'synced' });
+          } catch (err: any) {
             console.error('Failed to sync entry to database, rolling back:', err);
-            set({ entries: prevEntries });
+            set({
+              entries: prevEntries,
+              syncStatus: 'error',
+              syncError: err?.message || 'Failed to save progress. Please try again.',
+            });
           } finally {
             inFlightToggles.delete(toggleKey);
           }
@@ -286,8 +382,9 @@ export const useStore = create<AppState>()(
     }),
     {
       name: 'nebula-habit-tracker-storage',
-      version: 2,
+      version: 3,
       partialize: (state) => ({
+        localOwnerId: state.localOwnerId,
         habits: state.habits,
         entries: state.entries,
         theme: state.theme,

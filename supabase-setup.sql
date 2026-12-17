@@ -1,4 +1,5 @@
 -- NEBULA MULTI-USER DATABASE SCHEMA & RLS POLICIES
+-- Safe and idempotent: can be re-run in Supabase SQL Editor or applied as a migration.
 
 -- Enable UUID extension
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
@@ -28,6 +29,10 @@ CREATE TABLE IF NOT EXISTS public.habits (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.habits
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
 -- 3. Habit Entries Table
 CREATE TABLE IF NOT EXISTS public.entries (
     id SERIAL PRIMARY KEY,
@@ -41,18 +46,49 @@ CREATE TABLE IF NOT EXISTS public.entries (
     UNIQUE(user_id, "habitId", date)
 );
 
+ALTER TABLE public.entries
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
 -- 4. Performance Indexes
 CREATE INDEX IF NOT EXISTS idx_habits_user_id ON public.habits(user_id);
 CREATE INDEX IF NOT EXISTS idx_entries_user_id_date ON public.entries(user_id, date);
 CREATE INDEX IF NOT EXISTS idx_entries_habit_id ON public.entries("habitId");
 CREATE INDEX IF NOT EXISTS idx_profiles_id ON public.profiles(id);
 
--- 5. Row Level Security (RLS)
+-- 5. Row Level Security (RLS) & Explicit Grants
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.habits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.entries ENABLE ROW LEVEL SECURITY;
 
--- 6. RLS Policies: Profiles
+REVOKE ALL ON public.profiles FROM anon;
+REVOKE ALL ON public.habits FROM anon;
+REVOKE ALL ON public.entries FROM anon;
+
+GRANT SELECT, INSERT, UPDATE ON public.profiles TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.habits TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.entries TO authenticated;
+GRANT USAGE, SELECT ON SEQUENCE public.entries_id_seq TO authenticated;
+
+-- 6. Drop Legacy / Existing Policies for Idempotency
+DROP POLICY IF EXISTS "Users can manage their own habits" ON public.habits;
+DROP POLICY IF EXISTS "Users can manage their own entries" ON public.entries;
+
+DROP POLICY IF EXISTS "Users can view own profile" ON public.profiles;
+DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
+DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
+
+DROP POLICY IF EXISTS "Users view own habits" ON public.habits;
+DROP POLICY IF EXISTS "Users insert own habits" ON public.habits;
+DROP POLICY IF EXISTS "Users update own habits" ON public.habits;
+DROP POLICY IF EXISTS "Users delete own habits" ON public.habits;
+
+DROP POLICY IF EXISTS "Users view own entries" ON public.entries;
+DROP POLICY IF EXISTS "Users insert own entries" ON public.entries;
+DROP POLICY IF EXISTS "Users update own entries" ON public.entries;
+DROP POLICY IF EXISTS "Users delete own entries" ON public.entries;
+
+-- 7. RLS Policies: Profiles
 CREATE POLICY "Users can view own profile"
 ON public.profiles FOR SELECT TO authenticated
 USING (auth.uid() = id);
@@ -66,7 +102,7 @@ CREATE POLICY "Users can insert own profile"
 ON public.profiles FOR INSERT TO authenticated
 WITH CHECK (auth.uid() = id);
 
--- 7. RLS Policies: Habits
+-- 8. RLS Policies: Habits
 CREATE POLICY "Users view own habits"
 ON public.habits FOR SELECT TO authenticated
 USING (auth.uid() = user_id);
@@ -84,7 +120,7 @@ CREATE POLICY "Users delete own habits"
 ON public.habits FOR DELETE TO authenticated
 USING (auth.uid() = user_id);
 
--- 8. RLS Policies: Entries (with Foreign Table Verification)
+-- 9. RLS Policies: Entries (with Foreign Table Verification)
 CREATE POLICY "Users view own entries"
 ON public.entries FOR SELECT TO authenticated
 USING (auth.uid() = user_id);
@@ -108,9 +144,13 @@ CREATE POLICY "Users delete own entries"
 ON public.entries FOR DELETE TO authenticated
 USING (auth.uid() = user_id);
 
--- 9. Automatic Profile Creation Trigger on Signup
+-- 10. Automatic Profile Creation Trigger on Signup
 CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS trigger AS $$
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 BEGIN
     INSERT INTO public.profiles (id, display_name, avatar_url)
     VALUES (
@@ -121,7 +161,7 @@ BEGIN
     ON CONFLICT (id) DO NOTHING;
     RETURN new;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
