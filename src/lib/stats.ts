@@ -1,57 +1,58 @@
 import { Habit, HabitEntry } from '../types';
-import { isSameDay, subDays, parseISO } from 'date-fns';
+import { differenceInCalendarDays, format, parseISO, subDays } from 'date-fns';
 
-export function getHabitStreak(habitId: string, entries: HabitEntry[]) {
-  const habitEntries = entries
-    .filter(e => e.habitId === habitId && e.completed)
-    .map(e => parseISO(e.date))
-    .sort((a, b) => b.getTime() - a.getTime());
+export function getHabitStreak(
+  habitId: string,
+  entries: HabitEntry[],
+  referenceDate: Date = new Date()
+) {
+  const uniqueDates = Array.from(
+    new Set(
+      entries
+        .filter((e) => e.habitId === habitId && e.completed)
+        .map((e) => e.date.slice(0, 10))
+    )
+  ).sort((a, b) => b.localeCompare(a));
 
-  if (habitEntries.length === 0) return { current: 0, longest: 0 };
+  if (uniqueDates.length === 0) return { current: 0, longest: 0 };
 
-  let current = 0;
-  let longest = 0;
+  const dateSet = new Set(uniqueDates);
 
-  // For a real app, logic would consider "weekly goals", but strict consecutive days is easier for a start
-  // We'll just count consecutive days backwards from today or yesterday
-  
-  // Calculate longest
+  // Calculate longest consecutive run using calendar-day difference (DST-safe)
+  let longest = 1;
   let currentRun = 1;
-  for (let i = 0; i < habitEntries.length - 1; i++) {
-    const diff = Math.abs(habitEntries[i].getTime() - habitEntries[i+1].getTime());
-    const diffDays = Math.ceil(diff / (1000 * 60 * 60 * 24));
-    
+  for (let i = 0; i < uniqueDates.length - 1; i++) {
+    const diffDays = differenceInCalendarDays(
+      parseISO(uniqueDates[i]),
+      parseISO(uniqueDates[i + 1])
+    );
     if (diffDays === 1) {
       currentRun++;
-    } else if (diffDays > 1) {
       if (currentRun > longest) longest = currentRun;
+    } else if (diffDays > 1) {
       currentRun = 1;
     }
   }
-  if (currentRun > longest) longest = currentRun;
 
-  // Calculate current streak
-  let checkDate = new Date();
-  while (true) {
-    const hasEntry = habitEntries.some(d => isSameDay(d, checkDate));
-    if (hasEntry) {
-      current++;
-      checkDate = subDays(checkDate, 1);
-    } else {
-      // If we miss today, check if yesterday was the streak
-      if (current === 0 && isSameDay(checkDate, new Date())) {
-        checkDate = subDays(checkDate, 1);
-        continue;
-      }
-      break;
-    }
+  // Calculate current streak (allowing today to be pending if yesterday was completed)
+  let current = 0;
+  let checkDate = referenceDate;
+  const todayStr = format(checkDate, 'yyyy-MM-dd');
+
+  if (!dateSet.has(todayStr)) {
+    checkDate = subDays(checkDate, 1);
+  }
+
+  while (dateSet.has(format(checkDate, 'yyyy-MM-dd'))) {
+    current++;
+    checkDate = subDays(checkDate, 1);
   }
 
   return { current, longest: Math.max(longest, current) };
 }
 
 export function getXP(entries: HabitEntry[]) {
-  return entries.length * 10;
+  return entries.filter((e) => e.completed).length * 10;
 }
 
 export function getLevel(xp: number) {
@@ -59,16 +60,18 @@ export function getLevel(xp: number) {
 }
 
 export function getDailyProgress(date: Date, habits: Habit[], entries: HabitEntry[]) {
-  if (habits.length === 0) return { completed: 0, total: 0, percentage: 0 };
-  
-  const total = habits.length;
-  const completed = habits.filter(h => 
-    entries.some(e => e.habitId === h.id && isSameDay(parseISO(e.date), date) && e.completed)
+  const activeHabits = habits.filter((h) => !h.archived);
+  if (activeHabits.length === 0) return { completed: 0, total: 0, percentage: 0 };
+
+  const dateStr = format(date, 'yyyy-MM-dd');
+  const total = activeHabits.length;
+  const completed = activeHabits.filter((h) =>
+    entries.some((e) => e.habitId === h.id && e.date === dateStr && e.completed)
   ).length;
 
   return {
     completed,
     total,
-    percentage: Math.round((completed / total) * 100)
+    percentage: Math.round((completed / total) * 100),
   };
 }

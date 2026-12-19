@@ -1,6 +1,5 @@
 export async function requestNotificationPermission() {
-  if (!('Notification' in window)) {
-    console.warn('This browser does not support desktop notification');
+  if (typeof window === 'undefined' || !('Notification' in window)) {
     return false;
   }
 
@@ -17,27 +16,29 @@ export async function requestNotificationPermission() {
 }
 
 export function scheduleReminder(habitName: string, time: string) {
-  // In a real app this would use a ServiceWorker for reliable background delivery.
-  // This is a naive client-side demonstration using setTimeout for the current day.
-  
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
-  const [hours, minutes] = time.split(':').map(Number);
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  if (!match) return;
+
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return;
+
   const now = new Date();
   const scheduledTime = new Date();
   scheduledTime.setHours(hours, minutes, 0, 0);
 
   let delay = scheduledTime.getTime() - now.getTime();
-  
-  // If time has passed today, schedule for tomorrow
   if (delay < 0) {
     delay += 24 * 60 * 60 * 1000;
   }
 
-  setTimeout(() => {
+  return window.setTimeout(() => {
     new Notification('Habit Reminder', {
       body: `Time to: ${habitName}`,
-      icon: '/favicon.svg'
+      icon: '/favicon.svg',
     });
   }, delay);
 }

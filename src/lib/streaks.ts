@@ -1,55 +1,52 @@
 import { Habit, HabitEntry } from '../types';
 import { format, subDays } from 'date-fns';
 
-export function calculateStreak(habits: Habit[], entries: HabitEntry[]): number {
+export function calculateStreak(
+  habits: Habit[],
+  entries: HabitEntry[],
+  referenceDate: Date = new Date()
+): number {
   if (habits.length === 0) return 0;
 
   // Pre-index completed entries by "habitId:date" for O(1) lookups
   const completedLookup = new Set<string>();
-  entries.forEach(e => {
+  entries.forEach((e) => {
     if (e.completed) {
       completedLookup.add(`${e.habitId}:${e.date}`);
     }
   });
 
+  const isActiveOnDate = (h: Habit, dateStr: string) => {
+    if (h.archived) return false;
+    if (!h.createdAt) return true;
+    return h.createdAt.slice(0, 10) <= dateStr;
+  };
+
   const isDayComplete = (dateStr: string): boolean => {
-    // Only habits created on or before this date (and not archived) count
-    const activeHabits = habits.filter(
-      h => (!h.createdAt || h.createdAt <= dateStr) && !h.archived
-    );
-
+    const activeHabits = habits.filter((h) => isActiveOnDate(h, dateStr));
     if (activeHabits.length === 0) return false;
-
-    // Check if every active habit has a completed entry on this date
-    return activeHabits.every(h => completedLookup.has(`${h.id}:${dateStr}`));
+    return activeHabits.every((h) => completedLookup.has(`${h.id}:${dateStr}`));
   };
 
   let streak = 0;
-  let checkDate = new Date(); // Start with today
+  let checkDate = referenceDate;
 
   const todayStr = format(checkDate, 'yyyy-MM-dd');
-  const todayCompleted = isDayComplete(todayStr);
-
-  if (todayCompleted) {
+  if (isDayComplete(todayStr)) {
     streak++;
   }
 
   // Check backwards starting from yesterday
   checkDate = subDays(checkDate, 1);
 
-  // Maximum lookback guard (e.g. 5 years = 1825 days) to prevent infinite loops
+  // Maximum lookback guard (5 years = 1825 days)
   const maxDays = 1825;
   let daysChecked = 0;
 
   while (daysChecked < maxDays) {
     const dateStr = format(checkDate, 'yyyy-MM-dd');
-    
-    // Check if there were any active habits on this historical date
-    const hadActiveHabits = habits.some(
-      h => (!h.createdAt || h.createdAt <= dateStr) && !h.archived
-    );
+    const hadActiveHabits = habits.some((h) => isActiveOnDate(h, dateStr));
 
-    // If we've reached a date before any habits were created, stop counting
     if (!hadActiveHabits) {
       break;
     }
@@ -59,11 +56,9 @@ export function calculateStreak(habits: Habit[], entries: HabitEntry[]): number 
       checkDate = subDays(checkDate, 1);
       daysChecked++;
     } else {
-      // Streak is broken
       break;
     }
   }
 
   return streak;
 }
-
