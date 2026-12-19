@@ -60,6 +60,7 @@ ALTER TABLE public.entries
 -- 4. Performance Indexes
 CREATE INDEX IF NOT EXISTS idx_habits_user_id ON public.habits(user_id);
 CREATE INDEX IF NOT EXISTS idx_entries_user_id_date ON public.entries(user_id, date);
+CREATE INDEX IF NOT EXISTS idx_entries_user_id_id ON public.entries(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_entries_habit_id ON public.entries("habitId");
 CREATE INDEX IF NOT EXISTS idx_profiles_id ON public.profiles(id);
 
@@ -68,9 +69,9 @@ ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.habits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.entries ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL ON public.profiles FROM anon;
-REVOKE ALL ON public.habits FROM anon;
-REVOKE ALL ON public.entries FROM anon;
+REVOKE ALL ON public.profiles FROM PUBLIC, anon;
+REVOKE ALL ON public.habits FROM PUBLIC, anon;
+REVOKE ALL ON public.entries FROM PUBLIC, anon;
 
 GRANT SELECT, INSERT, UPDATE ON public.profiles TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.habits TO authenticated;
@@ -83,6 +84,7 @@ BEGIN
         JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'public' AND c.relname = 'entries_id_seq' AND c.relkind = 'S'
     ) THEN
+        REVOKE ALL ON SEQUENCE public.entries_id_seq FROM PUBLIC, anon;
         GRANT USAGE, SELECT ON SEQUENCE public.entries_id_seq TO authenticated;
     END IF;
 END $$;
@@ -206,6 +208,8 @@ BEGIN
     RETURN new;
 END;
 $$;
+
+REVOKE EXECUTE ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
