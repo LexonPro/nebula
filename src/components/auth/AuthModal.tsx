@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import { supabase, isSupabaseConfigured, supabaseConfigStatus, getSupabaseConfigMessage } from '../../lib/supabase';
 import {
   Dialog,
   DialogContent,
@@ -90,9 +90,7 @@ export function AuthModal({
 
     try {
       if (!isSupabaseConfigured) {
-        throw new Error(
-          'Supabase is not configured. Please add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) to your environment to enable cloud sync.'
-        );
+        throw new Error(getSupabaseConfigMessage(supabaseConfigStatus));
       }
 
       if (mode === 'signin') {
@@ -245,10 +243,19 @@ export function AuthModal({
           )}
 
           {!isSupabaseConfigured && (
-            <div className="p-3 text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg flex items-start gap-2">
+            <div className={`p-3 text-xs rounded-lg flex items-start gap-2 border ${
+              supabaseConfigStatus === 'unsafe_secret_key'
+                ? 'text-destructive bg-destructive/10 border-destructive/30'
+                : 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/20'
+            }`}>
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
-                <strong>Offline Mode:</strong> Nebula is saving your habits locally. Configure Supabase in your environment to sync across devices.
+                <strong>
+                  {supabaseConfigStatus === 'unsafe_secret_key'
+                    ? 'Unsafe Key Detected:'
+                    : 'Offline Mode:'}
+                </strong>{' '}
+                {getSupabaseConfigMessage(supabaseConfigStatus)}
               </span>
             </div>
           )}

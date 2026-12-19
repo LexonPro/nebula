@@ -17,11 +17,54 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
+function decodeJwtPayloadRole(token: string): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const normalized = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    const decoded =
+      typeof atob === 'function'
+        ? atob(padded)
+        : '';
+    if (!decoded) return null;
+    const parsed = JSON.parse(decoded);
+    return typeof parsed?.role === 'string' ? parsed.role : null;
+  } catch {
+    return null;
+  }
+}
+
+function isLikelySecretKey(key: string): boolean {
+  if (key.startsWith('sb_secret_')) return true;
+  return decodeJwtPayloadRole(key) === 'service_role';
+}
+
 export type SupabaseConfigStatus =
   | 'configured'
   | 'missing'
   | 'invalid_url'
+  | 'invalid_key'
+  | 'unsafe_secret_key'
   | 'template_placeholder';
+
+export function getSupabaseConfigMessage(status: SupabaseConfigStatus): string {
+  switch (status) {
+    case 'configured':
+      return 'Supabase environment variables are configured.';
+    case 'unsafe_secret_key':
+      return 'Security error: A secret or service_role key was detected in frontend environment variables. Remove it immediately and use only your public VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY).';
+    case 'invalid_url':
+      return 'VITE_SUPABASE_URL is invalid. Use a valid https://<project-id>.supabase.co URL.';
+    case 'invalid_key':
+      return 'VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) appears invalid. Check that you copied the full public key from Supabase Project Settings > API.';
+    case 'template_placeholder':
+      return 'Environment variables still contain placeholder values from .env.example. Replace them with your real Supabase URL and public key.';
+    case 'missing':
+    default:
+      return 'No .env credentials detected. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) to enable cloud auth & PostgreSQL persistence.';
+  }
+}
 
 export function evaluateSupabaseConfig(url: string, key: string): {
   isConfigured: boolean;
@@ -36,6 +79,15 @@ export function evaluateSupabaseConfig(url: string, key: string): {
     return {
       isConfigured: false,
       status: 'missing',
+      safeUrl: 'https://placeholder.supabase.co',
+      safeKey: 'placeholder',
+    };
+  }
+
+  if (isLikelySecretKey(trimmedKey)) {
+    return {
+      isConfigured: false,
+      status: 'unsafe_secret_key',
       safeUrl: 'https://placeholder.supabase.co',
       safeKey: 'placeholder',
     };
@@ -66,6 +118,15 @@ export function evaluateSupabaseConfig(url: string, key: string): {
     };
   }
 
+  if (trimmedKey.length < 16 || /^https?:\/\//i.test(trimmedKey) || /\s/.test(trimmedKey)) {
+    return {
+      isConfigured: false,
+      status: 'invalid_key',
+      safeUrl: 'https://placeholder.supabase.co',
+      safeKey: 'placeholder',
+    };
+  }
+
   return {
     isConfigured: true,
     status: 'configured',
@@ -82,7 +143,7 @@ export const supabaseConfigStatus = evaluated.status;
 export const supabase = createClient(evaluated.safeUrl, evaluated.safeKey, {
   auth: {
     persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
+    autoRefreshToken: evaluated.isConfigured,
+    detectSessionInUrl: evaluated.isConfigured,
   },
 });

@@ -22,7 +22,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { Habit } from '../types';
-import { isSupabaseConfigured, supabaseConfigStatus } from '../lib/supabase';
+import { isSupabaseConfigured, supabaseConfigStatus, getSupabaseConfigMessage } from '../lib/supabase';
 
 const HABIT_COLORS = ['#7C3AED', '#3B82F6', '#22D3EE', '#34D399', '#FBBF24', '#F87171', '#F472B6'];
 
@@ -333,12 +333,8 @@ export function SettingsDialog({ children }: { children: React.ReactNode }) {
                       </span>
                     </div>
                     {!isSupabaseConfigured && (
-                      <p className="text-muted-foreground">
-                        {supabaseConfigStatus === 'invalid_url'
-                          ? 'VITE_SUPABASE_URL is invalid. Use a valid https://<project>.supabase.co URL.'
-                          : supabaseConfigStatus === 'template_placeholder'
-                          ? 'Environment variables still contain placeholder values from .env.example.'
-                          : 'No .env credentials detected. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) to enable cloud auth & PostgreSQL persistence.'}
+                      <p className={supabaseConfigStatus === 'unsafe_secret_key' ? 'text-destructive font-medium' : 'text-muted-foreground'}>
+                        {getSupabaseConfigMessage(supabaseConfigStatus)}
                       </p>
                     )}
                     {isSupabaseConfigured && (
