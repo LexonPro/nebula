@@ -33,49 +33,50 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border bg-background/80 backdrop-blur-xl">
-      <div className="flex h-16 items-center px-4 md:px-8 max-w-[1600px] mx-auto w-full gap-4">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-gradient-brand flex items-center justify-center shadow-glow-purple">
-            <span className="text-white font-bold font-display">N</span>
+      <div className="flex h-14 sm:h-16 items-center px-2.5 sm:px-4 md:px-8 max-w-[1600px] mx-auto w-full gap-1.5 sm:gap-4">
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-gradient-brand flex items-center justify-center shadow-glow-purple">
+            <span className="text-white font-bold font-display text-sm sm:text-base">N</span>
           </div>
           <span className="text-xl font-bold font-display hidden sm:inline-block">Nebula</span>
         </div>
 
-        <div className="flex-1 flex items-center justify-center">
-          <div className="flex items-center gap-2 sm:gap-4 bg-muted/50 rounded-full px-3 sm:px-4 py-1.5 border border-border">
+        <div className="flex-1 min-w-0 flex items-center justify-center">
+          <div className="flex items-center gap-1 sm:gap-4 bg-muted/50 rounded-full px-2 sm:px-4 py-1 sm:py-1.5 border border-border">
             <button
               onClick={handlePrevMonth}
               aria-label="Previous month"
-              className="p-1 hover:text-primary transition-colors cursor-pointer"
+              className="p-0.5 sm:p-1 hover:text-primary transition-colors cursor-pointer shrink-0"
             >
-              <ChevronLeft className="w-5 h-5" />
+              <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
-            <span className="font-mono font-medium text-sm sm:text-lg min-w-[115px] sm:min-w-[140px] text-center">
-              {format(date, 'MMMM yyyy')}
+            <span className="font-mono font-medium text-xs sm:text-lg whitespace-nowrap sm:min-w-[140px] text-center">
+              <span className="sm:hidden">{format(date, 'MMM yyyy')}</span>
+              <span className="hidden sm:inline">{format(date, 'MMMM yyyy')}</span>
             </span>
             <button
               onClick={handleNextMonth}
               aria-label="Next month"
-              className="p-1 hover:text-primary transition-colors cursor-pointer"
+              className="p-0.5 sm:p-1 hover:text-primary transition-colors cursor-pointer shrink-0"
             >
-              <ChevronRight className="w-5 h-5" />
+              <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1 sm:gap-3 shrink-0">
           <div
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-500/10 text-orange-500 border border-orange-500/20"
+            className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-orange-500/10 text-orange-500 border border-orange-500/20"
             title={`${currentStreak} Day Streak!`}
           >
-            <Flame className="w-4 h-4" />
-            <span className="font-mono font-bold text-sm">{currentStreak}</span>
+            <Flame className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span className="font-mono font-bold text-xs sm:text-sm">{currentStreak}</span>
           </div>
 
           {user ? (
             <ProfileModal>
               <button
-                className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full bg-muted/60 border border-border hover:bg-muted transition-colors text-foreground text-xs font-medium cursor-pointer"
+                className="flex items-center gap-2 pl-1.5 sm:pl-2 pr-1.5 sm:pr-3 py-1 sm:py-1.5 rounded-full bg-muted/60 border border-border hover:bg-muted transition-colors text-foreground text-xs font-medium cursor-pointer"
                 title={`Account & Profile (Cloud Sync: ${syncStatus})`}
               >
                 <div className="relative w-6 h-6 rounded-full bg-gradient-brand flex items-center justify-center text-white text-[11px] font-bold">
@@ -100,19 +101,20 @@ export function Header() {
           ) : (
             <AuthModal>
               <button
-                className="px-3 py-1.5 flex items-center gap-1.5 rounded-full hover:bg-primary/10 hover:text-primary transition-colors text-foreground text-xs font-medium border border-border/60 cursor-pointer"
+                className="p-1.5 sm:px-3 sm:py-1.5 flex items-center gap-1.5 rounded-full hover:bg-primary/10 hover:text-primary transition-colors text-foreground text-xs font-medium border border-border/60 cursor-pointer"
                 title={
                   isSupabaseConfigured
                     ? 'Sign in or Create Account to sync across devices'
                     : 'Local-only mode (Supabase not configured)'
                 }
+                aria-label={isSupabaseConfigured ? 'Sign in' : 'Offline Mode'}
               >
                 {isSupabaseConfigured ? (
                   <LogIn className="w-3.5 h-3.5" />
                 ) : (
                   <CloudOff className="w-3.5 h-3.5 text-amber-500" />
                 )}
-                <span className="hidden sm:inline">
+                <span className="hidden md:inline whitespace-nowrap">
                   {isSupabaseConfigured ? 'Sign In' : 'Offline Mode'}
                 </span>
               </button>
@@ -142,9 +144,9 @@ export function Header() {
           <button
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="p-2 rounded-full hover:bg-muted transition-colors text-foreground cursor-pointer"
+            className="p-1.5 sm:p-2 rounded-full hover:bg-muted transition-colors text-foreground cursor-pointer"
           >
-            {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+            {theme === 'dark' ? <Sun className="w-4 h-4 sm:w-5 sm:h-5" /> : <Moon className="w-4 h-4 sm:w-5 sm:h-5" />}
           </button>
 
           <button
@@ -159,9 +161,9 @@ export function Header() {
           <SettingsDialog>
             <button
               aria-label="Open settings"
-              className="p-2 rounded-full hover:bg-muted transition-colors text-foreground cursor-pointer"
+              className="p-1.5 sm:p-2 rounded-full hover:bg-muted transition-colors text-foreground cursor-pointer"
             >
-              <Settings className="w-5 h-5" />
+              <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           </SettingsDialog>
         </div>

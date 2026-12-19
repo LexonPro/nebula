@@ -73,7 +73,7 @@ export function SpreadsheetDashboard() {
     return Math.min(100, progress).toFixed(1);
   };
 
-  const minGridWidth = 224 + daysInMonth.length * 26;
+  const minGridWidth = 256 + daysInMonth.length * 28;
 
   return (
     <div className="flex flex-1 min-h-0 bg-background overflow-hidden text-sm w-full max-w-[1920px] mx-auto">
@@ -157,7 +157,7 @@ export function SpreadsheetDashboard() {
                     const color = getWeekColor(d);
                     const isToday = isSameDay(d, today);
                     return (
-                      <div key={i} className={`flex-1 min-w-[26px] border-r border-border flex flex-col items-center justify-center ${color.bg}`}>
+                      <div key={i} className={`flex-1 min-w-[28px] border-r border-border flex flex-col items-center justify-center ${color.bg}`}>
                         <span className="text-[9px] font-bold opacity-50">{format(d, 'EE').charAt(0)}</span>
                         <span className={`text-[11px] font-mono font-medium ${isToday ? 'bg-primary text-primary-foreground rounded-full w-5 h-5 flex items-center justify-center' : ''}`}>
                           {format(d, 'd')}
@@ -196,7 +196,7 @@ export function SpreadsheetDashboard() {
                       const isDisabled = isFuture || (strictMode && !isToday);
 
                       return (
-                        <div key={i} className={`flex-1 min-w-[26px] h-full border-r border-b border-border flex items-center justify-center p-1 transition-colors ${isCompleted ? color.bg : ''}`}>
+                        <div key={i} className={`flex-1 min-w-[28px] h-full border-r border-b border-border flex items-center justify-center p-1 transition-colors ${isCompleted ? color.bg : ''}`}>
                           <button
                             onClick={() => !isDisabled && toggleHabitEntry(habit.id, dateStr)}
                             disabled={isDisabled}
@@ -239,7 +239,7 @@ export function SpreadsheetDashboard() {
                   </div>
                   <div className="flex flex-1">
                     {daysInMonth.map((_, j) => (
-                      <div key={j} className="flex-1 min-w-[26px] h-full border-r border-b border-border flex items-center justify-center p-1">
+                      <div key={j} className="flex-1 min-w-[28px] h-full border-r border-b border-border flex items-center justify-center p-1">
                         <div className="w-[18px] h-[18px] rounded-[4px] border-2 border-dashed border-border/30" />
                       </div>
                     ))}
