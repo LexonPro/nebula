@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import {
   Dialog,
@@ -39,11 +39,20 @@ export function AuthModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
 
   if (initialMode !== prevInitialMode) {
     setPrevInitialMode(initialMode);
     setMode(initialMode);
   }
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   const resetFormState = () => {
     setError(null);
@@ -52,6 +61,18 @@ export function AuthModal({
     setConfirmPassword('');
     setShowPassword(false);
     setShowConfirmPassword(false);
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setIsOpen(nextOpen);
+    if (!nextOpen) {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      resetFormState();
+      setMode(initialMode);
+    }
   };
 
   const handleSwitchMode = (newMode: AuthMode) => {
@@ -65,6 +86,8 @@ export function AuthModal({
     setError(null);
     setSuccessMessage(null);
 
+    const normalizedEmail = email.trim();
+
     try {
       if (!isSupabaseConfigured) {
         throw new Error(
@@ -73,10 +96,12 @@ export function AuthModal({
       }
 
       if (mode === 'signin') {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({
+          email: normalizedEmail,
+          password,
+        });
         if (error) throw error;
-        setIsOpen(false);
-        resetFormState();
+        handleOpenChange(false);
       } else if (mode === 'register') {
         if (password.length < 6) {
           throw new Error('Password must be at least 6 characters long.');
@@ -86,9 +111,10 @@ export function AuthModal({
         }
 
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email: normalizedEmail,
           password,
           options: {
+            emailRedirectTo: window.location.origin,
             data: {
               full_name: displayName.trim() || undefined,
             },
@@ -96,16 +122,19 @@ export function AuthModal({
         });
         if (error) throw error;
 
+        if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+          throw new Error('An account with this email already exists. Please sign in instead.');
+        }
+
         if (data.user && !data.session) {
           setSuccessMessage(
             'Account created! Please check your email inbox to verify your email before signing in.'
           );
         } else {
-          setIsOpen(false);
-          resetFormState();
+          handleOpenChange(false);
         }
       } else if (mode === 'forgot_password') {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
           redirectTo: window.location.origin,
         });
         if (error) throw error;
@@ -123,19 +152,21 @@ export function AuthModal({
         if (error) throw error;
 
         setSuccessMessage('Password updated successfully! You can now use your new password.');
-        setTimeout(() => {
-          setIsOpen(false);
-          resetFormState();
+        closeTimerRef.current = window.setTimeout(() => {
+          handleOpenChange(false);
           setMode('signin');
         }, 1500);
       }
     } catch (err: any) {
       const msg = err?.message || '';
-      if (msg.toLowerCase().includes('invalid login credentials')) {
+      const lower = msg.toLowerCase();
+      if (lower.includes('invalid login credentials')) {
         setError('Invalid email or password. Please verify your credentials or create a new account.');
-      } else if (msg.toLowerCase().includes('user already registered')) {
+      } else if (lower.includes('email not confirmed')) {
+        setError('Email not confirmed yet. Please open the verification link sent to your inbox.');
+      } else if (lower.includes('user already registered')) {
         setError('An account with this email already exists. Please sign in instead.');
-      } else if (msg.toLowerCase().includes('password should be')) {
+      } else if (lower.includes('password should be')) {
         setError('Password must be at least 6 characters long.');
       } else {
         setError(msg || 'An error occurred during authentication.');
@@ -172,7 +203,7 @@ export function AuthModal({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       {children && <DialogTrigger asChild>{children}</DialogTrigger>}
       <DialogContent className="sm:max-w-[420px] bg-background border-border shadow-2xl">
         <DialogHeader className="p-6 pb-2 border-b-0">
@@ -214,7 +245,7 @@ export function AuthModal({
           )}
 
           {!isSupabaseConfigured && (
-            <div className="p-3 text-xs text-amber-500 bg-amber-500/10 border border-amber-500/20 rounded-lg flex items-start gap-2">
+            <div className="p-3 text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
                 <strong>Offline Mode:</strong> Nebula is saving your habits locally. Configure Supabase in your environment to sync across devices.
@@ -223,14 +254,14 @@ export function AuthModal({
           )}
 
           {error && (
-            <div className="p-3 text-sm text-destructive-foreground bg-destructive/10 border border-destructive/20 rounded-md flex items-start gap-2">
+            <div className="p-3 text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-md flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-destructive" />
               <span>{error}</span>
             </div>
           )}
 
           {successMessage && (
-            <div className="p-3 text-sm text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 rounded-md flex items-start gap-2">
+            <div className="p-3 text-sm text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-md flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{successMessage}</span>
             </div>
@@ -373,7 +404,7 @@ export function AuthModal({
 
             <div className="text-center pt-3 border-t border-border/60">
               <p className="text-[11px] text-muted-foreground">
-                ✨ Your habits are stored securely in your private cloud partition.
+                Your habits are stored securely in your private cloud partition.
               </p>
             </div>
           </form>
@@ -382,4 +413,3 @@ export function AuthModal({
     </Dialog>
   );
 }
-

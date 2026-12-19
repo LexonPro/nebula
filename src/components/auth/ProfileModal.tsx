@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import {
   Dialog,
@@ -8,7 +8,7 @@ import {
   DialogTrigger,
 } from '../ui/Dialog';
 import { User, Mail, Calendar, ShieldCheck, LogOut, CheckCircle2, AlertCircle, Loader2, Save } from 'lucide-react';
-import { format, parseISO } from 'date-fns';
+import { format, isValid, parseISO } from 'date-fns';
 
 interface ProfileModalProps {
   children?: React.ReactNode;
@@ -27,22 +27,49 @@ export function ProfileModal({ children, open: controlledOpen, onOpenChange: set
   const [isSaving, setIsSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
 
   if (profile?.display_name !== prevProfileName) {
     setPrevProfileName(profile?.display_name);
     setDisplayName(profile?.display_name || '');
   }
 
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setIsOpen(nextOpen);
+    if (!nextOpen) {
+      setError(null);
+      setSavedSuccess(false);
+      setDisplayName(profile?.display_name || '');
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedName = displayName.trim();
+    if (!trimmedName) {
+      setError('Display name cannot be empty.');
+      return;
+    }
+
     setIsSaving(true);
     setError(null);
     setSavedSuccess(false);
 
     try {
-      await updateProfile({ display_name: displayName.trim() });
+      await updateProfile({ display_name: trimmedName });
       setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 2500);
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+      savedTimerRef.current = window.setTimeout(() => setSavedSuccess(false), 2500);
     } catch (err: any) {
       setError(err?.message || 'Failed to update profile');
     } finally {
@@ -52,19 +79,24 @@ export function ProfileModal({ children, open: controlledOpen, onOpenChange: set
 
   const handleSignOut = async () => {
     await signOut();
-    setIsOpen(false);
+    handleOpenChange(false);
   };
 
   if (!user) return null;
 
   const email = user.email || profile?.email || 'Authenticated User';
-  const memberSince = user.created_at
-    ? format(parseISO(user.created_at), 'MMMM yyyy')
-    : 'Recently';
-  const completedCount = entries.filter((e) => e.completed).length;
+  let memberSince = 'Recently';
+  if (user.created_at) {
+    const parsedDate = parseISO(user.created_at);
+    if (isValid(parsedDate)) {
+      memberSince = format(parsedDate, 'MMMM yyyy');
+    }
+  }
+  const activeHabitIds = new Set(habits.map((h) => h.id));
+  const completedCount = entries.filter((e) => e.completed && activeHabitIds.has(e.habitId)).length;
 
   return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       {children && <DialogTrigger asChild>{children}</DialogTrigger>}
       <DialogContent className="sm:max-w-[440px] bg-background border-border shadow-2xl">
         <DialogHeader className="p-6 pb-2 border-b-0">
@@ -117,14 +149,14 @@ export function ProfileModal({ children, open: controlledOpen, onOpenChange: set
 
           {/* Feedback messages */}
           {error && (
-            <div className="p-3 text-xs text-destructive-foreground bg-destructive/10 border border-destructive/20 rounded-md flex items-start gap-2">
+            <div className="p-3 text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-destructive" />
               <span>{error}</span>
             </div>
           )}
 
           {savedSuccess && (
-            <div className="p-3 text-xs text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 rounded-md flex items-start gap-2">
+            <div className="p-3 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-md flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span>Profile updated successfully!</span>
             </div>
@@ -142,6 +174,7 @@ export function ProfileModal({ children, open: controlledOpen, onOpenChange: set
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="Your name"
+                required
                 className="w-full p-2.5 rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm transition-all"
               />
             </div>
