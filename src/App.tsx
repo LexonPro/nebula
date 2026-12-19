@@ -8,6 +8,36 @@ import { Loader2, AlertCircle, RefreshCw, X } from 'lucide-react';
 
 const CURRENT_YEAR = new Date().getFullYear();
 
+function extractAuthCallbackError(): string | null {
+  if (typeof window === 'undefined') return null;
+  const searchParams = new URLSearchParams(window.location.search);
+  const hashRaw = window.location.hash.startsWith('#')
+    ? window.location.hash.slice(1)
+    : window.location.hash;
+  const hashParams = new URLSearchParams(hashRaw);
+
+  const error = searchParams.get('error') || hashParams.get('error');
+  const errorCode = searchParams.get('error_code') || hashParams.get('error_code');
+  const errorDesc = searchParams.get('error_description') || hashParams.get('error_description');
+
+  if (!error && !errorCode && !errorDesc) return null;
+
+  // Strip error callback params from URL so refreshing doesn't re-show the stale message
+  searchParams.delete('error');
+  searchParams.delete('error_code');
+  searchParams.delete('error_description');
+  hashParams.delete('error');
+  hashParams.delete('error_code');
+  hashParams.delete('error_description');
+  const nextSearch = searchParams.toString();
+  const nextHash = hashParams.toString();
+  const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${nextHash ? `#${nextHash}` : ''}`;
+  window.history.replaceState({}, document.title, cleanUrl);
+
+  const readable = errorDesc ? errorDesc.replace(/\+/g, ' ') : errorCode || error;
+  return readable || 'Authentication link is invalid or has expired.';
+}
+
 function App() {
   const {
     theme,
@@ -22,6 +52,9 @@ function App() {
   } = useStore();
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthMode>('signin');
+  const [authCallbackError, setAuthCallbackError] = useState<string | null>(() =>
+    extractAuthCallbackError()
+  );
 
   useEffect(() => {
     const root = window.document.documentElement;
@@ -87,6 +120,7 @@ function App() {
       }
 
       if (event === 'PASSWORD_RECOVERY') {
+        setAuthCallbackError(null);
         setAuthModalMode('reset_password');
         setAuthModalOpen(true);
       }
@@ -142,6 +176,23 @@ function App() {
     <div className={`h-screen bg-background text-foreground selection:bg-brand selection:text-white flex flex-col font-sans overflow-hidden ${theme}`}>
       <Header />
       <SpreadsheetDashboard />
+
+      {authCallbackError && (
+        <div className="fixed bottom-10 left-4 z-50 max-w-md bg-destructive text-destructive-foreground px-4 py-3 rounded-lg shadow-xl border border-destructive flex items-start gap-3 text-xs backdrop-blur-md">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="font-semibold">Authentication Error</p>
+            <p className="opacity-90 mt-0.5">{authCallbackError}</p>
+          </div>
+          <button
+            onClick={() => setAuthCallbackError(null)}
+            className="p-0.5 rounded hover:bg-black/20 transition-colors cursor-pointer"
+            aria-label="Dismiss authentication error"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {syncError && (
         <div className="fixed bottom-10 right-4 z-50 max-w-md bg-destructive text-destructive-foreground px-4 py-3 rounded-lg shadow-xl border border-destructive flex items-start gap-3 text-xs backdrop-blur-md">
