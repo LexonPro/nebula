@@ -360,4 +360,141 @@ test('Store persistence, migration, multi-user isolation, and race conditions', 
       await loader.close();
     }
   });
+
+  await t.test('fetchUserData paginates entries past PostgREST 1000-row limit', async () => {
+    installMemoryLocalStorage();
+    const loader = await createViteTestLoader();
+    try {
+      const { supabase } = await loader.load<typeof import('../src/lib/supabase.ts')>(
+        '/src/lib/supabase.ts'
+      );
+      const hid = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      const manyEntries = Array.from({ length: 1250 }, (_, i) => ({
+        id: i + 1,
+        user_id: USER_A,
+        habitId: hid,
+        date: `2026-${String((Math.floor(i / 28) % 12) + 1).padStart(2, '0')}-${String((i % 28) + 1).padStart(2, '0')}-${i}`,
+        completed: true,
+        mood: null,
+      }));
+      const mock = createMockSupabase({
+        currentUserId: USER_A,
+        habits: [
+          {
+            id: hid,
+            user_id: USER_A,
+            name: 'High Volume Habit',
+            icon: 'star',
+            category: 'General',
+            color: '#7C3AED',
+            weeklyGoalDays: 7,
+            createdAt: '2024-01-01',
+            archived: false,
+            reminderTime: null,
+          },
+        ],
+        entries: manyEntries,
+      });
+      mock.installOn(supabase);
+
+      const { useStore } = await loader.load<typeof import('../src/store/useStore.ts')>(
+        '/src/store/useStore.ts'
+      );
+      useStore.getState().setUser({ id: USER_A, email: 'a@example.com' });
+      await useStore.getState().fetchUserData();
+
+      assert.equal(useStore.getState().entries.length, 1250);
+      assert.equal(useStore.getState().syncStatus, 'synced');
+    } finally {
+      await loader.close();
+    }
+  });
+
+  await t.test('retries partial guest migration without losing entries when initial entries upsert fails', async () => {
+    installMemoryLocalStorage();
+    const loader = await createViteTestLoader();
+    try {
+      const { supabase } = await loader.load<typeof import('../src/lib/supabase.ts')>(
+        '/src/lib/supabase.ts'
+      );
+      const mock = createMockSupabase();
+      mock.installOn(supabase);
+
+      const { useStore } = await loader.load<typeof import('../src/store/useStore.ts')>(
+        '/src/store/useStore.ts'
+      );
+
+      await useStore.getState().addHabit({
+        name: 'Retry Migration Habit',
+        icon: 'star',
+        category: 'Learning',
+        color: '#3B82F6',
+        weeklyGoalDays: 5,
+        archived: false,
+      });
+      const hid = useStore.getState().habits.find((h) => h.name === 'Retry Migration Habit')!.id;
+      await useStore.getState().toggleHabitEntry(hid, '2026-12-19');
+
+      // First migration attempt: habits succeed, entries fail once
+      mock.db.currentUserId = USER_A;
+      mock.db.failOnce.add('entries');
+      useStore.getState().setUser({ id: USER_A, email: 'a@example.com' });
+      await useStore.getState().fetchUserData();
+      assert.equal(useStore.getState().syncStatus, 'error');
+      assert.equal(useStore.getState().localOwnerId, null);
+
+      // Wait: entries table has 0 rows; retrying fetchUserData must recover and upsert entries
+      await useStore.getState().fetchUserData();
+      assert.equal(useStore.getState().syncStatus, 'synced');
+      assert.equal(useStore.getState().localOwnerId, USER_A);
+      assert.ok(mock.db.entries.some((e) => e.habitId === hid && e.date === '2026-12-19' && e.completed));
+    } finally {
+      await loader.close();
+    }
+  });
+
+  await t.test('stale failed write from User A never bleeds errors into User B session after switch', async () => {
+    installMemoryLocalStorage();
+    const loader = await createViteTestLoader();
+    try {
+      const { supabase } = await loader.load<typeof import('../src/lib/supabase.ts')>(
+        '/src/lib/supabase.ts'
+      );
+      const mock = createMockSupabase({ currentUserId: USER_A });
+      mock.installOn(supabase);
+
+      const { useStore } = await loader.load<typeof import('../src/store/useStore.ts')>(
+        '/src/store/useStore.ts'
+      );
+      useStore.getState().setUser({ id: USER_A, email: 'a@example.com' });
+      await useStore.getState().fetchUserData();
+
+      mock.db.delaysMs.habits = 40;
+      mock.db.failOnce.add('habits');
+      const staleInsert = useStore.getState().addHabit({
+        name: 'Stale User A Habit',
+        icon: 'star',
+        category: 'General',
+        color: '#7C3AED',
+        weeklyGoalDays: 7,
+        archived: false,
+      });
+
+      // Immediately sign out and switch to User B before User A's delayed insert fails
+      await useStore.getState().signOut();
+      mock.db.currentUserId = USER_B;
+      mock.db.delaysMs.habits = 0;
+      useStore.getState().setUser({ id: USER_B, email: 'b@example.com' });
+      await useStore.getState().fetchUserData();
+
+      const staleOk = await staleInsert;
+      assert.equal(staleOk, false);
+      assert.equal(useStore.getState().user.id, USER_B);
+      assert.equal(useStore.getState().syncError, null);
+      assert.equal(useStore.getState().syncStatus, 'synced');
+      assert.equal(useStore.getState().habits.length, 0);
+    } finally {
+      await loader.close();
+    }
+  });
 });
