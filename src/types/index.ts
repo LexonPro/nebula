@@ -31,6 +31,7 @@ export interface AppState {
   user: any | null;
   profile: UserProfile | null;
   localOwnerId: string | null;
+  hasLocalEdits: boolean;
   authLoading: boolean;
   syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
   syncError: string | null;
@@ -50,10 +51,11 @@ export interface AppState {
   updateProfile: (updates: { display_name?: string; avatar_url?: string }) => Promise<void>;
   signOut: () => Promise<void>;
   clearUserData: () => void;
-  addHabit: (habit: Omit<Habit, 'id' | 'createdAt'>) => Promise<void>;
-  updateHabit: (id: string, updates: Partial<Habit>) => Promise<void>;
-  deleteHabit: (id: string) => Promise<void>;
-  toggleHabitEntry: (habitId: string, date: string, mood?: 1|2|3|4|5) => Promise<void>;
+  clearAllData: () => Promise<void>;
+  addHabit: (habit: Omit<Habit, 'id' | 'createdAt'>) => Promise<boolean>;
+  updateHabit: (id: string, updates: Partial<Habit>) => Promise<boolean>;
+  deleteHabit: (id: string) => Promise<boolean>;
+  toggleHabitEntry: (habitId: string, date: string, mood?: 1|2|3|4|5) => Promise<boolean>;
   setTheme: (theme: 'dark' | 'light') => void;
   setViewMode: (mode: ViewMode) => void;
   setSelectedDate: (date: string) => void;
