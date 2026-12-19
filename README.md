@@ -10,7 +10,7 @@ A modern bullet-journal and spreadsheet-inspired habit tracker built with React 
 ```bash
 git clone https://github.com/LexonPro/nebula.git
 cd nebula
-npm install
+pnpm install
 ```
 
 ### 2. Configure Environment Variables
@@ -18,26 +18,57 @@ Copy `.env.example` to `.env`:
 ```bash
 cp .env.example .env
 ```
-Fill in your Supabase credentials:
+Fill in your **public** Supabase credentials (never use `service_role` or `sb_secret_` keys in frontend variables):
 ```env
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your-anon-key
+VITE_SUPABASE_URL=https://your-project-id.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-or-anon-key
+# Legacy alias also supported automatically:
+# VITE_SUPABASE_ANON_KEY=your-anon-public-key
 ```
 
 ### 3. Run the Database Migration
-In your Supabase project dashboard, navigate to the **SQL Editor** and run the contents of [`supabase-setup.sql`](./supabase-setup.sql) to create the `habits` and `entries` tables with Row Level Security (RLS).
+In your Supabase project dashboard, open the **SQL Editor** and execute [`supabase-setup.sql`](./supabase-setup.sql) (mirrored in [`supabase/migrations/20261112_init_nebula.sql`](./supabase/migrations/20261112_init_nebula.sql)).
 
-## Local-First Persistence & Optional Cloud Sync
+This idempotently creates and secures:
+- `public.profiles` (linked to `auth.users` with automatic signup trigger & backfill)
+- `public.habits` (user-owned habit definitions with defaults and timestamps)
+- `public.entries` (unique per `(user_id, "habitId", date)` with foreign-table RLS ownership checks)
+- Row Level Security (RLS), `PUBLIC`/`anon` revocations, `updated_at` triggers, pagination indexes, and PostgREST schema reload.
 
-* **Local-First Storage:** All your habits, dates, and check-offs are automatically and permanently saved to `localStorage`. Your progress will never wipe out on page refreshes or browser reopens.
-* **Optional Cloud Sync:** If you configure Supabase credentials (`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`), you can sign in with an email account to sync habits across devices. If unconfigured, the app works 100% offline and locally.
+### 4. Configure Supabase Auth Redirect URLs
+In **Supabase Dashboard → Authentication → URL Configuration**:
+- **Site URL**: Your production origin (e.g., `https://your-app.vercel.app`) or `http://localhost:5173` during local development.
+- **Additional Redirect URLs**:
+  - `http://localhost:5173`
+  - `http://127.0.0.1:4173`
+  - `https://your-app.vercel.app`
 
 ---
 
-## Development
+## Local-First Persistence & Optional Cloud Sync
+
+* **Local-First Storage:** Habits, dates, check-offs, theme, and strict mode persist automatically in `localStorage` (with version migration support).
+* **Multi-User Cloud Sync:** When Supabase public credentials are configured, users can sign up, sign in, reset passwords, manage their profile, and sync habits across devices with per-user PostgreSQL RLS isolation.
+
+---
+
+## Scripts
 
 ```bash
-npm run dev
+pnpm run dev          # Start development server
+pnpm run test         # Run automated unit & mocked-DB store tests
+pnpm run lint         # Run oxlint
+pnpm run build        # Type-check (tsc -b) and build production bundle
+pnpm run verify:live  # Run real Supabase Auth/CRUD/RLS check (requires env vars + 2 test accounts)
 ```
 
-
+### Live Supabase Verification
+```bash
+VITE_SUPABASE_URL="https://<project-id>.supabase.co" \
+VITE_SUPABASE_PUBLISHABLE_KEY="<public-key>" \
+TEST_USER_A_EMAIL="usera@example.com" \
+TEST_USER_A_PASSWORD="<password>" \
+TEST_USER_B_EMAIL="userb@example.com" \
+TEST_USER_B_PASSWORD="<password>" \
+pnpm run verify:live
+```
