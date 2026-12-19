@@ -58,7 +58,8 @@ export function createMockSupabase(initial?: Partial<MockDbState>) {
     private payload: any = null;
     private upsertOpts: any = {};
     private filters: { col: string; val: any }[] = [];
-    private orderBy: { col: string; asc: boolean } | null = null;
+    private orderClauses: { col: string; asc: boolean }[] = [];
+    private rangeBounds: { from: number; to: number } | null = null;
     private wantSingle: 'none' | 'single' | 'maybeSingle' = 'none';
 
     constructor(table: 'profiles' | 'habits' | 'entries') {
@@ -99,7 +100,12 @@ export function createMockSupabase(initial?: Partial<MockDbState>) {
     }
 
     order(col: string, opts?: { ascending?: boolean }) {
-      this.orderBy = { col, asc: opts?.ascending !== false };
+      this.orderClauses.push({ col, asc: opts?.ascending !== false });
+      return this;
+    }
+
+    range(from: number, to: number) {
+      this.rangeBounds = { from, to };
       return this;
     }
 
@@ -146,13 +152,23 @@ export function createMockSupabase(initial?: Partial<MockDbState>) {
           const rlsOwner = this.table === 'profiles' ? r.id : r.user_id;
           return rlsOwner === authUid && this.matchesFilters(r);
         });
-        if (this.orderBy) {
-          const { col, asc } = this.orderBy;
+        if (this.orderClauses.length > 0) {
           rows = [...rows].sort((a, b) => {
-            const av = String(a[col] ?? '');
-            const bv = String(b[col] ?? '');
-            return asc ? av.localeCompare(bv) : bv.localeCompare(av);
+            for (const { col, asc } of this.orderClauses) {
+              const av = a[col];
+              const bv = b[col];
+              if (av === bv) continue;
+              if (typeof av === 'number' && typeof bv === 'number') {
+                return asc ? av - bv : bv - av;
+              }
+              const cmp = String(av ?? '').localeCompare(String(bv ?? ''));
+              if (cmp !== 0) return asc ? cmp : -cmp;
+            }
+            return 0;
           });
+        }
+        if (this.rangeBounds) {
+          rows = rows.slice(this.rangeBounds.from, this.rangeBounds.to + 1);
         }
         const cloned = rows.map((r) => ({ ...r }));
         if (this.wantSingle === 'maybeSingle') {
