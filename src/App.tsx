@@ -59,9 +59,7 @@ function App() {
   useEffect(() => {
     const root = window.document.documentElement;
     root.classList.remove('light', 'dark');
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    }
+    root.classList.add(theme);
   }, [theme]);
 
   useEffect(() => {

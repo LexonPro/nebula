@@ -74,7 +74,7 @@ export const useStore = create<AppState>()(
         syncError: null,
         habits: MOCK_HABITS,
         entries: MOCK_ENTRIES,
-        theme: 'dark',
+        theme: 'light',
         viewMode: 'Monthly',
         selectedDate: format(new Date(), 'yyyy-MM-dd'),
         strictMode: false,
@@ -830,7 +830,7 @@ export const useStore = create<AppState>()(
             hasLocalEdits: false,
             habits: MOCK_HABITS,
             entries: MOCK_ENTRIES,
-            theme: 'dark',
+            theme: 'light',
             strictMode: false,
           };
         }
@@ -846,7 +846,7 @@ export const useStore = create<AppState>()(
               : !defaultMock,
           habits,
           entries,
-          theme: persistedState.theme === 'light' ? 'light' : 'dark',
+          theme: persistedState.theme === 'dark' ? 'dark' : 'light',
           strictMode: Boolean(persistedState.strictMode),
         };
       },
